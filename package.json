@@ -1,0 +1,43 @@
+{
+  "name": "jev-work-agent",
+  "version": "0.1.0",
+  "description": "Jev-based agent system that triages, executes, and verifies handed-off work",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "jev-work": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/cli.ts",
+    "start": "node dist/cli.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ci.json --noEmit",
+    "example": "tsx examples/handoff-demo.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "jev",
+    "typesafe",
+    "agent",
+    "ai-sdk",
+    "restaurant"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@ai-sdk/openai": "^4.0.71",
+    "@ai-sdk/typesafe-ai": "^3.0.4",
+    "ai": "^7.0.107",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  }
+}
