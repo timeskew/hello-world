@@ -52,22 +52,23 @@ async function main(): Promise<void> {
 
   if (args.json) {
     console.log(JSON.stringify(result, null, 2));
-    return;
+  } else {
+    console.log(summarizeResult(result));
+    console.log('\nSteps:');
+    console.log(formatSteps(result.steps));
+    if (Object.keys(result.artifacts).length) {
+      console.log('\nArtifacts:');
+      console.log(JSON.stringify(result.artifacts, null, 2));
+    }
   }
 
-  console.log(summarizeResult(result));
-  console.log('\nSteps:');
-  console.log(formatSteps(result.steps));
-  if (Object.keys(result.artifacts).length) {
-    console.log('\nArtifacts:');
-    console.log(JSON.stringify(result.artifacts, null, 2));
-  }
+  process.exitCode = exitCodeFor(result.status);
+}
 
-  if (result.status === 'failed' || result.status === 'needs_approval') {
-    process.exitCode = 2;
-  } else if (result.status === 'needs_clarification' || result.status === 'escalated') {
-    process.exitCode = 3;
-  }
+function exitCodeFor(status: string): number {
+  if (status === 'failed' || status === 'needs_approval') return 2;
+  if (status === 'needs_clarification' || status === 'escalated') return 3;
+  return 0;
 }
 
 main().catch((err) => {

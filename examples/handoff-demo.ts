@@ -17,8 +17,16 @@ const jobs = [
     context: { fromStaffId: 's1', toStaffId: 's2', shift: 'Fri-eve' },
   },
   {
+    title: 'Cancel a booking',
+    instructions: 'Cancel reservation r100 for the Nguyen party.',
+  },
+  {
     title: 'Bump expo',
     instructions: 'Mark order o200 ready for table 12.',
+  },
+  {
+    title: 'Walk-in note',
+    instructions: 'Log a note that the walk-in cooler was cleaned after close.',
   },
 ];
 

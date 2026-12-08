@@ -4,6 +4,8 @@ import type {
   AgentConfig,
   AgentResult,
   AgentStep,
+  ApprovalStatus,
+  ToolDefinition,
   ToolResult,
   WorkItem,
   WorkStore,
@@ -132,26 +134,41 @@ export async function runWork(
 
     // select_tool path
     const selection = await selectTool(work, tools, history, options);
-    const tool = tools.find((t) => t.name === selection.toolName) ?? tools[0];
+    const tool = resolveTool(tools, selection.toolName, selection.usedFallback);
     if (!tool) {
       steps.push({
         turn,
         action: 'blocked',
-        detail: 'No tools available for this lane.',
+        toolName: selection.toolName,
+        detail: selection.usedFallback
+          ? `Confidence ${selection.confidence.toFixed(2)} is below the floor for ${selection.toolName}, and this lane has no read-only tool.`
+          : 'No tools available for this lane.',
+        answers: selection.answers,
       });
       return {
         workId: work.id,
-        status: 'failed',
+        status: selection.usedFallback ? 'needs_clarification' : 'failed',
         lane: triage.lane,
         severity: triage.severity,
-        summary: 'No tools registered for the selected lane.',
+        summary: selection.usedFallback
+          ? `Need clarification before running low-confidence tool ${selection.toolName}.`
+          : 'No tools registered for the selected lane.',
         steps,
         artifacts,
       };
     }
+    if (tool.name !== selection.toolName) {
+      steps.push({
+        turn,
+        action: 'select_tool',
+        toolName: tool.name,
+        detail: `Confidence ${selection.confidence.toFixed(2)} is below the floor for ${selection.toolName}; using read-only ${tool.name} instead.`,
+        answers: selection.answers,
+      });
+    }
 
     const input = await fillToolArguments(tool, work);
-    let approvalStatus = 'approved' as const;
+    let approvalStatus: ApprovalStatus | undefined;
     let approvalAnswers: Record<string, unknown> | undefined;
 
     if (tool.requiresApprovalReview) {
@@ -175,17 +192,12 @@ export async function runWork(
             });
             return {
               workId: work.id,
-              status: 'needs_approval',
+              status: 'failed',
               lane: triage.lane,
               severity: triage.severity,
               summary: `Rejected caution tool call: ${tool.name}`,
               steps,
               artifacts,
-              pendingApproval: {
-                toolName: tool.name,
-                input,
-                reason: review.reason,
-              },
             };
           }
         } else {
@@ -269,4 +281,18 @@ export async function runWork(
     steps,
     artifacts,
   };
+}
+
+/**
+ * Honor an explicit low-confidence choice by refusing to mutate.
+ * Read-only tools still run. An unknown tool name falls back the same way.
+ */
+function resolveTool(
+  tools: ToolDefinition[],
+  toolName: string,
+  lowConfidence: boolean,
+): ToolDefinition | undefined {
+  const selected = tools.find((tool) => tool.name === toolName);
+  if (selected && (!lowConfidence || !selected.requiresApprovalReview)) return selected;
+  return tools.find((tool) => !tool.requiresApprovalReview);
 }

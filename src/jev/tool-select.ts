@@ -74,11 +74,12 @@ export async function selectTool(
 
   const answer = result.answers.tool;
   const toolName = choiceOf(answer);
-  const confidence =
-    choiceProbability(answer) ||
-    (result.providerMetadata as { typesafe?: { confidence?: Record<string, number> } } | undefined)
-      ?.typesafe?.confidence?.tool ||
-    0.5;
+  const fromProvider = (
+    result.providerMetadata as { typesafe?: { confidence?: Record<string, number> } } | undefined
+  )?.typesafe?.confidence?.tool;
+  // A missing distribution means the evaluator committed to a choice without
+  // saying how sure it was. That is not the same as low confidence.
+  const confidence = choiceProbability(answer) ?? (typeof fromProvider === 'number' ? fromProvider : 1);
 
   const floor = config.choiceConfidenceFloor ?? 0.55;
   return {

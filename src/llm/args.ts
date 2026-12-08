@@ -1,9 +1,9 @@
 import type { ToolDefinition, WorkItem } from '../agent/types.js';
 
 /**
- * Fill tool arguments. Uses lightweight heuristics so the loop works
- * offline; when OPENAI_API_KEY is set, a generative model can be wired in
- * later without changing the agent contract (Jev picks tools; LLM fills args).
+ * Fill tool arguments from the work request and explicit context.
+ * Missing mutating fields stay missing so a tool fails closed instead of
+ * guessing a SKU, quantity, or staff id.
  */
 export async function fillToolArguments(
   tool: ToolDefinition,
@@ -15,63 +15,64 @@ export async function fillToolArguments(
 
   switch (tool.name) {
     case 'check_inventory': {
-      const sku = match(text, /\b([A-Z]{3}-\d{2})\b/) ?? (ctx.sku as string | undefined);
-      if (sku) args.sku = sku;
+      const sku = firstSku(text);
+      if (args.sku === undefined && sku) args.sku = sku;
       break;
     }
     case 'receive_inventory': {
-      args.sku =
-        args.sku ??
-        match(text, /\b([A-Z]{3}-\d{2})\b/) ??
-        'TOM-01';
-      args.quantity =
-        args.quantity ??
-        Number(match(text, /(\d+(?:\.\d+)?)\s*(?:lb|kg|L|units?)/i)?.[0] ?? 10);
+      const sku = firstSku(text);
+      const quantity = quantityFrom(text);
+      if (args.sku === undefined && sku) args.sku = sku;
+      if (args.quantity === undefined && quantity !== undefined) args.quantity = quantity;
       break;
     }
     case 'create_purchase_order': {
-      const skus = [...text.matchAll(/\b([A-Z]{3}-\d{2})\b/g)].map((m) => m[1]);
-      if (skus.length) args.skus = skus.join(',');
+      // A SKU earlier in the request (the item to check) should not narrow a
+      // purchase order that asks for every low-stock item.
+      const purchaseClause = text.match(/(?:purchase order|\bpo\b)[^\n.]{0,80}/i)?.[0] ?? '';
+      const skus = [...purchaseClause.matchAll(/\b([A-Za-z]{3}-\d{2})\b/g)].map((match) =>
+        match[1]!.toUpperCase(),
+      );
+      if (args.skus === undefined && skus.length > 0) args.skus = [...new Set(skus)].join(',');
       break;
     }
     case 'reassign_shift': {
-      args.fromStaffId = args.fromStaffId ?? match(text, /from\s+(s\d)/i) ?? 's1';
-      args.toStaffId = args.toStaffId ?? match(text, /to\s+(s\d)/i) ?? 's2';
-      args.shift =
-        args.shift ??
-        match(text, /\b((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)-(?:day|eve))\b/i) ??
-        'Fri-eve';
+      assignIfMissing(args, 'fromStaffId', match(text, /\bfrom\s+(s\d)\b/i)?.toLowerCase());
+      assignIfMissing(args, 'toStaffId', match(text, /\bto\s+(s\d)\b/i)?.toLowerCase());
+      assignIfMissing(args, 'shift', match(text, /\b((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)-(?:day|eve))\b/i));
+      break;
+    }
+    case 'list_reservations': {
+      if (args.status === undefined) {
+        if (/\bno[-\s]?show/i.test(text)) args.status = 'no_show';
+        else if (/\bcancel/i.test(text)) args.status = 'cancelled';
+        else if (/\bseated\b/i.test(text)) args.status = 'seated';
+        else if (/\bbooked\b/i.test(text)) args.status = 'booked';
+      }
       break;
     }
     case 'update_reservation': {
-      args.reservationId =
-        args.reservationId ?? match(text, /\b(r\d+)\b/i) ?? 'r100';
-      args.status =
-        args.status ??
-        (/\bcancel/i.test(text)
-          ? 'cancelled'
-          : /\bno[-\s]?show/i.test(text)
-            ? 'no_show'
-            : /\bseat/i.test(text)
-              ? 'seated'
-              : 'booked');
+      assignIfMissing(args, 'reservationId', match(text, /\b(r\d+)\b/i)?.toLowerCase());
+      if (args.status === undefined) {
+        if (/\bcancel/i.test(text)) args.status = 'cancelled';
+        else if (/\bno[-\s]?show/i.test(text)) args.status = 'no_show';
+        else if (/\bseat/i.test(text)) args.status = 'seated';
+      }
       break;
     }
     case 'update_order_status': {
-      args.orderId = args.orderId ?? match(text, /\b(o\d+)\b/i) ?? 'o200';
-      args.status =
-        args.status ??
-        (/\bready\b/i.test(text)
-          ? 'ready'
-          : /\bserved\b/i.test(text)
-            ? 'served'
-            : /\bclosed\b/i.test(text)
-              ? 'closed'
-              : 'preparing');
+      assignIfMissing(args, 'orderId', match(text, /\b(o\d+)\b/i)?.toLowerCase());
+      if (args.status === undefined) {
+        if (/\bready\b/i.test(text)) args.status = 'ready';
+        else if (/\bserved\b/i.test(text)) args.status = 'served';
+        else if (/\bclosed\b/i.test(text)) args.status = 'closed';
+        else if (/\bpreparing\b/i.test(text)) args.status = 'preparing';
+        else if (/\bopen\b/i.test(text)) args.status = 'open';
+      }
       break;
     }
     case 'add_ops_note': {
-      args.note = args.note ?? work.instructions;
+      if (args.note === undefined) args.note = work.instructions;
       break;
     }
     default:
@@ -92,7 +93,23 @@ function pickContextFields(
   return out;
 }
 
-function match(text: string, re: RegExp): string | undefined {
-  const m = text.match(re);
-  return m?.[1] ?? m?.[0];
+function assignIfMissing(args: Record<string, unknown>, key: string, value: string | undefined): void {
+  if (args[key] === undefined && value !== undefined) args[key] = value;
+}
+
+function firstSku(text: string): string | undefined {
+  return text.match(/\b([A-Za-z]{3}-\d{2})\b/)?.[1]?.toUpperCase();
+}
+
+function quantityFrom(text: string): number | undefined {
+  const withUnit = text.match(/(\d+(?:\.\d+)?)\s*(?:lb|kg|l|units?)\b/i)?.[1];
+  const labeled = text.match(/\bquantity\s*[:=]?\s*(\d+(?:\.\d+)?)\b/i)?.[1];
+  const raw = withUnit ?? labeled;
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+function match(text: string, pattern: RegExp): string | undefined {
+  return text.match(pattern)?.[1];
 }

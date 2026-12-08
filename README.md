@@ -48,6 +48,12 @@ npx tsx src/cli.ts "Check inventory for TOM-01"
 npx tsx src/cli.ts --title "Call-out" "Reassign Fri-eve from s1 to s2"
 ```
 
+Exit `0` when the work is complete, `2` when a caution tool is waiting on approval or the run failed, and `3` when the agent needs clarification or escalates. `--json` uses the same codes. The CLI pauses mutating tools; `npm run example` auto-approves them so the full loop is visible.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` installs dependencies, typechecks, and runs `npm test` on pull requests and on pushes to `master`.
+
 ## Live Jev
 
 Set one of:
@@ -81,8 +87,8 @@ console.log(result.status, result.summary);
 1. **Jev decides; code executes.** Typed choice/score/boolean answers drive the loop.
 2. **Permissions stay in application code.** Approval classifications do not grant access.
 3. **Args are not Jev's job.** Tool selection is separated from argument filling.
-4. **Confidence gates matter.** Low-confidence choices can fall back; caution tools pause.
-5. **Verify before claiming done.** Cheap boolean self-checks run after tool results.
+4. **Confidence gates matter.** When a tool choice includes a probability below the floor, a mutating tool falls back to a read-only one. Caution tools pause for a person.
+5. **Verify before claiming done.** Compound requests continue until each requested action has succeeded. A conditional purchase order is drafted only when the check shows stock at or below its reorder point.
 
 ## Layout
 

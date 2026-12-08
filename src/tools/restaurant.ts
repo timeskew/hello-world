@@ -22,6 +22,9 @@ export const restaurantTools: ToolDefinition[] = [
       const items = sku
         ? ctx.store.inventory.filter((i) => i.sku === sku)
         : ctx.store.inventory;
+      if (sku && items.length === 0) {
+        return { ok: false, summary: `Unknown SKU ${sku}`, error: 'not_found' };
+      }
       const low = items.filter((i) => i.quantity <= i.reorderAt);
       return {
         ok: true,

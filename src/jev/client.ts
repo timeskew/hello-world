@@ -91,18 +91,15 @@ export function probabilityOf(
   return answer.probability;
 }
 
-export function choiceProbability(
-  answer: {
-    type: string;
-    choice?: string;
-    probabilities?: Record<string, number>;
-  },
-  fallback = 0.5,
-): number {
-  if (answer.type !== 'choice' || typeof answer.choice !== 'string') {
-    return fallback;
-  }
-  return answer.probabilities?.[answer.choice] ?? fallback;
+/** Selected-option probability, when the evaluator returned a distribution. */
+export function choiceProbability(answer: {
+  type: string;
+  choice?: string;
+  probabilities?: Record<string, number>;
+}): number | undefined {
+  if (answer.type !== 'choice' || typeof answer.choice !== 'string') return undefined;
+  const value = answer.probabilities?.[answer.choice];
+  return typeof value === 'number' ? value : undefined;
 }
 
 /** Fixed-answer mock for unit tests that assert branching, not Jev quality. */
